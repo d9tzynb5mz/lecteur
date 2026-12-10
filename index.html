@@ -474,7 +474,7 @@ function fiche(pid){
   const evn=q('select titre,cree_le,html from evernote where patient_id=? order by cree_le desc,id desc',[pid]);
   const evnHtml=evn.map(e=>`<details class="cons"><summary><span class="dt">${frDate(e.cree_le)}</span><span class="ex">${esc(e.titre||'')}</span></summary><div class="corps rt">${propre(e.html)}</div></details>`).join('');
   $('#app').innerHTML=barre(`<button class="retour" data-a="retour">‹ ${st.pile.length?'Retour':'Patients'}</button><span style="flex:1"></span>`)+`<div class="ecran">
-    <div class="tete"><h1>${esc(nomP(p))}${+p.archive?' <span class="pill gris">archivé</span>':''}</h1><div class="s">${esc([p.qualite,age].filter(Boolean).join(' · '))}</div></div>
+    <div class="tete"><h1>${esc(nomP(p))}${+p.css?' <span class="pill" title="Complémentaire santé solidaire">CSS</span>':''}${+p.archive?' <span class="pill gris">archivé</span>':''}</h1><div class="s">${esc([p.qualite,age].filter(Boolean).join(' · '))}</div></div>
     ${bloc('Contre-indications et alertes',(h=>h?`<div class="rt">${h}</div>`:'')(propre(p.allergies)),'alerte')}
     ${bloc('Notes',(h=>h?`<div class="rt">${h}</div>`:'')(propre(p.post_it)),'postit')}
     ${bloc('Coordonnées',coord?`<div class="coord">${coord}</div>`:'')}
