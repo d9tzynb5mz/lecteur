@@ -92,6 +92,8 @@ details>summary::-webkit-details-marker{display:none}
 .hist div{padding:2px 0}
 .fam a{display:block;padding:3px 0;text-decoration:none}
 .fam .r{color:var(--muted);font-size:13px;margin-right:6px}
+.homo{color:var(--vert);font-weight:600}
+.homo-av{font-size:13.5px;margin-top:6px;padding:5px 9px;border-radius:8px;background:var(--menthe-p)}
 .cons{border-top:1px solid var(--ligne);padding:9px 0}
 .cons:first-of-type{border-top:0;padding-top:2px}
 .cons summary{display:flex;gap:8px;align-items:baseline}
@@ -333,6 +335,14 @@ const pad=n=>String(n).padStart(2,'0');
 const frDate=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:''};
 const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const nomP=o=>[(o.nom||'').toLocaleUpperCase('fr'),o.prenom].filter(Boolean).join(' ');
+// homonymes (même règle que l'app : même nom et même prénom, accents et majuscules ignorés, archivés compris) :
+// numéro ① ② dans l'ordre de création des fiches
+let HOMO=null,HOMO_DB=null;
+function homonymes(){if(HOMO&&HOMO_DB===db)return HOMO;const g={};
+  for(const r of q('select id,nom,prenom from patient order by id')){const n=norm(r.nom),k=n+'|'+norm(r.prenom);if(k!=='|')(g[k]=g[k]||[]).push(r.id)}
+  HOMO={};HOMO_DB=db;for(const l of Object.values(g))if(l.length>1)l.forEach((id,i)=>{HOMO[id]={n:i+1,ids:l}});return HOMO}
+const rond=n=>n<=20?String.fromCharCode(0x245F+n):'('+n+')';
+const homo=id=>{const h=homonymes()[id];return h?` <span class="homo" title="Homonyme n° ${h.n}">${rond(h.n)}</span>`:''};
 const euro=c=>c==null||c===''?'':(c/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 function ageTexte(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return'';const t=new Date();
   let mois=(t.getFullYear()-m[1])*12+(t.getMonth()+1-m[2]);if(t.getDate()<+m[3])mois--;if(mois<0)return'';
@@ -415,7 +425,7 @@ function patients(){
     if(m.length)l=l.filter(p=>{const k=norm(p.nom+' '+p.prenom);return m.every(x=>k.includes(x))||(tel.length>=4&&telNum((q('select telephone from patient where id=?',[p.id])[0]||{}).telephone).includes(tel))});
     l.sort((a,b)=>m.length?(a.nom||'').localeCompare(b.nom||'','fr')||(a.prenom||'').localeCompare(b.prenom||'','fr'):String(b.der||'').localeCompare(String(a.der||'')));
     const n=l.length;l=l.slice(0,m.length?200:60);
-    $('#res').innerHTML=(m.length?'':`<p class="grp">Vus récemment</p>`)+(l.length?`<ul class="liste">${l.map(p=>`<li class="${+p.archive?'arch':''}"><button class="ligne" data-a="pat" data-id="${p.id}"><span class="n"><b>${esc((p.nom||'').toLocaleUpperCase('fr'))}</b> ${esc(p.prenom)}<span class="sous">${[p.date_naissance?ageTexte(p.date_naissance):'',p.ville].filter(Boolean).map(esc).join(' · ')}</span></span><span class="s">${p.der?frDate(p.der):''}</span></button></li>`).join('')}</ul>`:'<p class="vide">Aucun patient trouvé.</p>')
+    $('#res').innerHTML=(m.length?'':`<p class="grp">Vus récemment</p>`)+(l.length?`<ul class="liste">${l.map(p=>`<li class="${+p.archive?'arch':''}"><button class="ligne" data-a="pat" data-id="${p.id}"><span class="n"><b>${esc((p.nom||'').toLocaleUpperCase('fr'))}</b> ${esc(p.prenom)}${homo(p.id)}<span class="sous">${[p.date_naissance?ageTexte(p.date_naissance):'',p.ville].filter(Boolean).map(esc).join(' · ')}</span></span><span class="s">${p.der?frDate(p.der):''}</span></button></li>`).join('')}</ul>`:'<p class="vide">Aucun patient trouvé.</p>')
       +(n>l.length?`<p class="vide">${n-l.length} autre(s) : précise la recherche.</p>`:'')};
   r.oninput=aff;aff();
 }
@@ -432,6 +442,9 @@ function famille(pid){
   for(const x of enf)for(const c of enfDe(x))ded('pe',c);
   return out}
 function liste(p,c){return json(p[c],[]).filter(a=>a&&typeof a==='object'&&String(a.t||'').trim())}
+function homoAv(pid){const h=homonymes()[pid];if(!h)return'';
+  const l=h.ids.filter(i=>i!==pid).map(i=>q('select id,nom,prenom,date_naissance from patient where id=?',[i])[0]).filter(Boolean);
+  return `<div class="homo-av"><b>Homonyme</b> : voir aussi ${l.map(o=>`<a href="#" data-a="pat" data-id="${o.id}">${esc(nomP(o))}${homo(o.id)}</a>${o.date_naissance?' (né(e) le '+frDate(o.date_naissance)+')':''}`).join(', ')}</div>`}
 function fiche(pid){
   const p=q('select * from patient where id=?',[pid])[0];if(!p){st.pid=null;return afficher()}
   const bloc=(titre,html,cl)=>html?`<div class="bloc ${cl||''}"><h2>${titre}</h2>${html}</div>`:'';
@@ -462,7 +475,7 @@ function fiche(pid){
     return out.sort((a,b)=>String(b.n||'').localeCompare(String(a.n||'')))})();
   const famHtml=FAM.map(([rel,t])=>{const g=fam.filter(x=>x.rel===rel&&P[x.o]).sort((a,b)=>String(P[b.o].date_naissance||'').localeCompare(String(P[a.o].date_naissance||'')));
     const lib=rel==='enfant'?libres:rel==='fratrie'?fratL:[];if(!g.length&&!lib.length)return'';
-    return `<div style="margin-top:4px"><span class="r">${t}</span>${g.map(x=>{const o=P[x.o];return `<a href="#" data-a="pat" data-id="${o.id}">${esc(nomP(o))}${o.date_naissance?` <span class="r">${esc(ageTexte(o.date_naissance))}</span>`:''}${x.prec?` <span class="r">(${esc(x.prec)})</span>`:''}</a>`}).join('')}${lib.map(e=>`<span style="display:block;padding:3px 0">${rel==='fratrie'?(e.s==='F'?'Sœur':e.s==='G'?'Frère':'Frère ou sœur'):e.s==='F'?'Fille':e.s==='G'?'Garçon':'Enfant'} sans fiche${e.n?' · '+esc(ageTexte(e.n)):''}</span>`).join('')}</div>`}).join('');
+    return `<div style="margin-top:4px"><span class="r">${t}</span>${g.map(x=>{const o=P[x.o];return `<a href="#" data-a="pat" data-id="${o.id}">${esc(nomP(o))}${homo(o.id)}${o.date_naissance?` <span class="r">${esc(ageTexte(o.date_naissance))}</span>`:''}${x.prec?` <span class="r">(${esc(x.prec)})</span>`:''}</a>`}).join('')}${lib.map(e=>`<span style="display:block;padding:3px 0">${rel==='fratrie'?(e.s==='F'?'Sœur':e.s==='G'?'Frère':'Frère ou sœur'):e.s==='F'?'Fille':e.s==='G'?'Garçon':'Enfant'} sans fiche${e.n?' · '+esc(ageTexte(e.n)):''}</span>`).join('')}</div>`}).join('');
   const soi=q('select nom,metier from soignant where patient_id=? order by id',[pid]);
   // documents
   const docs=q("select id,nom,chemin,type,titre,coalesce(date_doc,substr(ajoute_le,1,10)) dd from document where patient_id=? order by dd desc,id",[pid]);
@@ -480,7 +493,7 @@ function fiche(pid){
   const evn=q('select titre,cree_le,html from evernote where patient_id=? order by cree_le desc,id desc',[pid]);
   const evnHtml=evn.map(e=>`<details class="cons"><summary><span class="dt">${frDate(e.cree_le)}</span><span class="ex">${esc(e.titre||'')}</span></summary><div class="corps rt">${propre(e.html)}</div></details>`).join('');
   $('#app').innerHTML=barre(`<button class="retour" data-a="retour">‹ ${st.pile.length?'Retour':'Patients'}</button><span style="flex:1"></span>`)+`<div class="ecran">
-    <div class="tete"><h1>${esc(nomP(p))}${+p.css?' <span class="pill" title="Complémentaire santé solidaire">CSS</span>':''}${+p.archive?' <span class="pill gris">archivé</span>':''}</h1><div class="s">${esc([p.qualite,age].filter(Boolean).join(' · '))}</div></div>
+    <div class="tete"><h1>${esc(nomP(p))}${homo(p.id)}${+p.css?' <span class="pill" title="Complémentaire santé solidaire">CSS</span>':''}${+p.archive?' <span class="pill gris">archivé</span>':''}</h1><div class="s">${esc([p.qualite,age].filter(Boolean).join(' · '))}</div>${homoAv(p.id)}</div>
     ${bloc('Contre-indications et alertes',(h=>h?`<div class="rt">${h}</div>`:'')(propre(p.allergies)),'alerte')}
     ${bloc('Notes',(h=>h?`<div class="rt">${h}</div>`:'')(propre(p.post_it)),'postit')}
     ${bloc('Coordonnées',coord?`<div class="coord">${coord}</div>`:'')}
