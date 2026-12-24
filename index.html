@@ -362,6 +362,26 @@ function telFormat(v){return String(v||'').replace(/^(\s*\+32[\s.]*\d{1,3})\s*\/
   if(/^0(?!0)\d{0,9}$/.test(d))return a+telPaires(d)+z;
   const be=d.match(/^\+32([1-9]\d*)$/),b=be&&telBelge(be[1]);if(b)return a+'+32 '+b+z;
   const m=d.match(/^\+33([1-9])(\d{0,8})$/);return m?a+'+33 '+m[1]+(m[2]?' '+telPaires(m[2]):'')+z:s}).join('')}
+const MOIS_ANT=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+const moisNum=w=>{w=w.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();const l=w.length<3?[]:MOIS_ANT.map((x,i)=>x.startsWith(w)?i+1:0).filter(Boolean);return l.length===1?l[0]:0};
+function antCle(d){
+  const s=String(d||'').trim().replace(/^en\s+/i,'');let m;
+  if(m=s.match(/^(?:(\d{1,2})(?:er)?\s+)?(\p{L}+)\.?\s+(\d{4}|\d{2})$/u)){const mo=moisNum(m[2]);let y=+m[3];if(y<100)y+=y>new Date().getFullYear()%100?1900:2000; // juillet 2026, 12 juil. 2026
+    return mo&&(!m[1]||+m[1]>=1&&+m[1]<=31)?y+'-'+pad(mo)+'-'+(m[1]?pad(+m[1]):'00'):null}
+  if(m=s.match(/^(\d{4})$/))return m[1]+'-00-00';
+  if(m=s.match(/^(\d{1,2})[\/.\-](\d{4})$/))return +m[1]>=1&&+m[1]<=12?m[2]+'-'+pad(+m[1])+'-00':null;
+  if(m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/)){let y=+m[3];if(y<100)y+=y>new Date().getFullYear()%100?1900:2000;
+    return +m[2]>=1&&+m[2]<=12&&+m[1]>=1&&+m[1]<=31?y+'-'+pad(+m[2])+'-'+pad(+m[1]):null}
+  if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/))return s;
+  return null;
+}
+// âge du patient à la date d'un antécédent, selon la précision de la date : « 33 ans », « 18 mois », « < 1 an »…
+function antAge(d,ddn){const k=antCle(d);if(!k||!/^\d{4}-\d{2}-\d{2}/.test(ddn||''))return'';
+  const [y,m,j]=k.split('-').map(Number),[by,bm,bj]=ddn.slice(0,10).split('-').map(Number);
+  if(!m){const a=y-by;return a<0?'':a===0?'< 1 an':a+(a>1?' ans':' an')}
+  const mois=(y-by)*12+(m-bm)-(j&&j<bj?1:0);if(mois<0)return'';
+  return mois<1?'< 1 mois':mois<24?mois+' mois':Math.floor(mois/12)+' ans'}
+function antDate(d){const k=antCle(d);if(!k)return String(d||'').trim();const [y,mo,j]=k.split('-');return j!=='00'?j+'/'+mo+'/'+y:mo!=='00'?mo+'/'+y:y}
 const telNum=s=>String(s||'').replace(/[^\d+]/g,'');
 const urlSure=u=>{try{const x=new URL(String(u||'').trim());return x.protocol==='https:'?x.href:''}catch(e){return''}};
 // texte mis en forme de l'app (HTML) : seules quelques balises sans attribut sont gardées ; images, scripts, liens retirés
@@ -455,6 +475,8 @@ function famille(pid){
   for(const x of par)for(const g of parDe(x))ded('gp',g);
   for(const x of enf)for(const c of enfDe(x))ded('pe',c);
   return out}
+// date d'un antécédent comme dans l'app : « 07/2026 (36 ans) », ou l'âge seul quand c'est un âge qui a été noté
+function antDateHtml(a,ddn){if(a.g)return`<span class="d">${esc(a.g)}</span>`;if(!a.d)return'';const ag=antAge(a.d,ddn);return`<span class="d">${esc(antDate(a.d))}${ag?` (${esc(ag)})`:''}</span>`}
 function liste(p,c){return json(p[c],[]).filter(a=>a&&typeof a==='object'&&String(a.t||'').trim())}
 function homoAv(pid){const h=homonymes()[pid];if(!h)return'';
   const l=h.ids.filter(i=>i!==pid).map(i=>q('select id,nom,prenom,date_naissance from patient where id=?',[i])[0]).filter(Boolean);
@@ -471,7 +493,7 @@ function fiche(pid){
   const infos=[['Profession',[p.profession,p.profession_depuis?'depuis '+p.profession_depuis:''].filter(Boolean).join(' ')],['Situation',p.situation_famille],['Généraliste',p.generaliste],['Recommandé par',p.recommande_par]].filter(x=>String(x[1]||'').trim());
   // antécédents, traitements
   const ants=liste(p,'antecedents'),trts=liste(p,'traitements');
-  const antHtml=ants.length?`<ul class="ant">${ants.map(a=>`<li>${a.d?`<span class="d">${esc(a.d)}</span>`:''}${esc(a.t)}</li>`).join('')}</ul>`:[propre(p.antecedents_chir),propre(p.antecedents_med)].filter(Boolean).map(h=>`<div class="rt">${h}</div>`).join('');
+  const antHtml=ants.length?`<ul class="ant">${ants.map(a=>`<li>${antDateHtml(a,p.date_naissance)}${esc(a.t)}</li>`).join('')}</ul>`:[propre(p.antecedents_chir),propre(p.antecedents_med)].filter(Boolean).map(h=>`<div class="rt">${h}</div>`).join('');
   const trtHtml=trts.length?`<ul class="ant">${trts.map(a=>`<li>${esc(a.t)}</li>`).join('')}</ul>`:(h=>h?`<div class="rt">${h}</div>`:'')(propre(p.traitement_cours));
   // systémique
   const sh=json(p.systemique_hist,{}),sph=(typeof SPHERES!=='undefined'?SPHERES:[]).filter(([k])=>Array.isArray(sh[k])&&sh[k].some(x=>String(x&&x.t||'').trim()));
